@@ -890,7 +890,7 @@ function renderWorkoutAnalysis() {
 
   card.appendChild(h(`<h3 style="margin-top:14px">주별 운동 시간</h3>`));
   card.appendChild(barChart(weeks.map((w) => ({ x: w.label, a: w.minutes, b: 0 })), { target: 150, overColor: '#3bb98a', targetLabel: '권장 150분', unit: '분' }));
-  card.appendChild(h(`<div class="legend"><span><i style="background:#2f3640"></i>운동 시간</span><span><i style="background:#3bb98a"></i>권장량 달성</span><span>주 시작(월요일) 날짜 기준</span></div>`));
+  card.appendChild(h(`<div class="legend"><span><i style="background:#2f3640"></i>운동 시간</span><span><i style="background:#3bb98a"></i>권장량 달성</span><span>주 시작(일요일) 날짜 기준</span></div>`));
 
   const tot = (k) => weeks.reduce((a, w) => a + w[k], 0);
   card.appendChild(h(`<div class="grid2" style="margin-top:12px">
@@ -950,7 +950,7 @@ function renderWorkoutAnalysis() {
   $view.appendChild(foldify(coach, 'wo-coach', ui.coach ? '최근 분석이 있어요 · 눌러서 보기' : '4주 기록을 보고 조언받기'));
 }
 
-const curPlan = () => (db.plan && db.plan.week === weekStart(today()) ? db.plan : null);
+const curPlan = () => (db.plan && (db.plan.week === weekStart(today()) || db.plan.days?.some((d) => d.date === today())) ? db.plan : null);
 const PLAN_ICON = { weight: '🏋️', pt: '🧑‍🏫', swim: '🏊', cardio: '🏃', etc: '✨', rest: '😴' };
 
 /* ---------- PT ---------- */
@@ -1026,7 +1026,7 @@ function ptCard() {
     </div>
     <button class="btn primary block bk" style="margin-bottom:12px">📅 PT 예약 날짜 넣기 / 보기</button>
     <details class="eq-box" style="margin-bottom:12px"><summary class="small">매주 같은 요일에 하면 (선택)</summary>
-      <div class="pills" style="flex-wrap:wrap;margin-top:10px">${['월', '화', '수', '목', '금', '토', '일'].map((d) => `<button type="button" class="pill ${pt.days.includes(d) ? 'on' : ''}" data-d="${d}">${d}</button>`).join('')}</div>
+      <div class="pills" style="flex-wrap:wrap;margin-top:10px">${['일', '월', '화', '수', '목', '금', '토'].map((d) => `<button type="button" class="pill ${pt.days.includes(d) ? 'on' : ''}" data-d="${d}">${d}</button>`).join('')}</div>
       <label class="field" style="margin:10px 0 0"><span>기본 시간</span><input type="time" class="tm" value="${esc(pt.time || '')}"></label>
     </details>
     <p class="small st" style="margin:0"></p></div>`);

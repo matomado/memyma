@@ -221,7 +221,7 @@ export const addDays = (s, n) => { const d = parseISO(s); d.setDate(d.getDate() 
 export const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 export const fmtDate = (s) => { const d = parseISO(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`; };
 export const fmtShort = (s) => { const d = parseISO(s); return `${pad(d.getMonth() + 1)}.${pad(d.getDate())}`; };
-export const weekStart = (s) => { const d = parseISO(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); }; // 월요일 시작
+export const weekStart = (s) => { const d = parseISO(s); d.setDate(d.getDate() - d.getDay()); return iso(d); }; // 일요일 시작
 
 /* ---------- derived ---------- */
 export const MEAL_SLOTS = [

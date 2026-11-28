@@ -39,7 +39,7 @@ export function nextPt() {
   }
   return null;
 }
-/** 이번 주(월~일) PT 일정 */
+/** 이번 주(일~토) PT 일정 */
 export function ptThisWeek() {
   const ws = weekStart(today());
   return Array.from({ length: 7 }, (_, i) => ptPlanOn(addDays(ws, i))).filter(Boolean);

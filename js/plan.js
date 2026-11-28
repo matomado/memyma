@@ -2,13 +2,13 @@
 import { db, today, addDays, weekStart, GOAL, workoutsOf } from './store.js';
 const equip = () => db.settings.equipment || [];
 import { ptThisWeek } from './pt.js';
-const ptDays = () => [...new Set(ptThisWeek().map((p) => DOWS[(new Date(p.date.replace(/-/g, '/')).getDay() + 6) % 7]))];
+const ptDays = () => [...new Set(ptThisWeek().map((p) => DOWS[new Date(p.date.replace(/-/g, '/')).getDay()]))];
 import { claudeImageJSON } from './inbody.js';
 import { recordSummary } from './workout-analysis.js';
 import { ROUTINE, lastKg } from './routine.js';
 import { myRoutine, cardioKinds } from './gym.js';
 
-export const DOWS = ['월', '화', '수', '목', '금', '토', '일'];
+export const DOWS = ['일', '월', '화', '수', '목', '금', '토']; // 한 주는 일요일 시작
 export const KINDS = ['러닝', '걷기', '실내자전거', '천국의계단', '일립티컬', '줄넘기', '등산', '기타'];
 export const ACTS = [['swim', '🏊 수영'], ['weight', '🏋️ 웨이트'], ['cardio', '🏃 유산소']];
 export const defaultPrefs = () => ({ days: ['월', '화', '수', '목', '금', '토'], minutes: 60, acts: ['swim', 'weight', 'cardio'], note: '' });
@@ -45,7 +45,7 @@ function prompt(prefs) {
   const { lines, ib } = recordSummary(21);
   const ws = weekStart(today());
   const doneThisWeek = lines.filter((l) => l.slice(0, 10) >= ws && l.slice(0, 10) < today()).filter((l) => !l.endsWith('운동 없음'));
-  return `당신은 다이어트 중인 사람의 운동 코치입니다. 이번 주(월 ${ws} ~ 일 ${addDays(ws, 6)}) 요일별 운동 루틴을 짜 주세요. 오늘은 ${today()} 입니다.
+  return `당신은 다이어트 중인 사람의 운동 코치입니다. 이번 주(일 ${ws} ~ 토 ${addDays(ws, 6)}) 요일별 운동 루틴을 짜 주세요. 오늘은 ${today()} 입니다.
 
 [조건]
 • 운동 가능한 요일: ${prefs.days.join(', ')} (나머지 요일은 type "rest")
@@ -53,7 +53,7 @@ function prompt(prefs) {
 • 넣을 운동: ${prefs.acts.map((a) => ({ swim: '수영', weight: '웨이트', cardio: '유산소' }[a])).join(', ')}
 • 목적: ${(GOAL[s.goal] || GOAL.diet)[0]} / 성별 ${s.sex === 'male' ? '남성' : '여성'}
 • 요청사항: ${prefs.note || '없음'}
-${ptDays().length ? `• 이번 주 PT 수업: ${ptThisWeek().map((p) => `${p.date.slice(5).replace('-', '.')}(${DOWS[(new Date(p.date.replace(/-/g, '/')).getDay() + 6) % 7]})${p.time ? ' ' + p.time : ''}`).join(', ')} (이 요일은 type "pt", title "PT 수업" 으로 고정. 트레이너와 근력 운동을 하므로 그날 다른 웨이트는 넣지 말고, PT 다음날은 같은 부위 웨이트를 피하기. 개인 웨이트는 PT와 합쳐 주 2~3회 정도로.)\n` : ''}• 헬스장에 있는 기구: ${(s.equipment || []).length ? s.equipment.join(', ') : '등록 안 함(일반적인 헬스장 기준)'}
+${ptDays().length ? `• 이번 주 PT 수업: ${ptThisWeek().map((p) => `${p.date.slice(5).replace('-', '.')}(${DOWS[new Date(p.date.replace(/-/g, '/')).getDay()]})${p.time ? ' ' + p.time : ''}`).join(', ')} (이 요일은 type "pt", title "PT 수업" 으로 고정. 트레이너와 근력 운동을 하므로 그날 다른 웨이트는 넣지 말고, PT 다음날은 같은 부위 웨이트를 피하기. 개인 웨이트는 PT와 합쳐 주 2~3회 정도로.)\n` : ''}• 헬스장에 있는 기구: ${(s.equipment || []).length ? s.equipment.join(', ') : '등록 안 함(일반적인 헬스장 기준)'}
 
 [따를 원칙]
 • 웨이트는 무분할: 등·가슴·하체·어깨·이두·삼두를 하루에 한 종목씩 모두, 각 5세트(시간이 부족하면 3~4세트). 근육 회복을 위해 웨이트 날 사이에 하루 이상 쉬게(주 2~3회).
@@ -75,7 +75,7 @@ ${lines.join('\n')}
 [인바디] ${ib.length ? ib.join(' / ') : '없음'}
 
 규칙:
-• days 는 월~일 7개, 순서대로.
+• days 는 일~토 7개, 순서대로.
 • type: weight | pt | swim | cardio | etc | rest. cardio 면 kind 는 ${KINDS.join(', ')} 중 하나, 아니면 null. swim 이면 distance 에 목표 거리(m), cardio 면 km(없으면 null), 그 외 null.
 • items: 그날 할 것들. weight 는 종목마다 {name: 종목명, detail: "5세트 · 지난번 무게 유지, 반복수 +1~2"}처럼. swim/cardio 는 구간별(워밍업·본운동·마무리)로.
 • title 은 짧게(예: "무분할 웨이트", "수영 인터벌"). summary 는 이번 주 계획 한두 문장. tips 는 2~3개, 짧게.
@@ -85,7 +85,7 @@ ${lines.join('\n')}
 const JSON_HINT = `
 
 반드시 JSON 하나만 답하세요. 형식:
-{"summary": "...", "tips": ["..."], "days": [{"dow": "월", "type": "weight|pt|swim|cardio|etc|rest", "title": "...", "duration": 숫자 또는 null, "kind": 문자열 또는 null, "distance": 숫자 또는 null, "items": [{"name": "...", "detail": "..."}]}]}`;
+{"summary": "...", "tips": ["..."], "days": [{"dow": "일", "type": "weight|pt|swim|cardio|etc|rest", "title": "...", "duration": 숫자 또는 null, "kind": 문자열 또는 null, "distance": 숫자 또는 null, "items": [{"name": "...", "detail": "..."}]}]}`;
 
 export async function generatePlan({ sample, apiKey, prefs }) {
   const out = sample
