@@ -1203,7 +1203,7 @@ async function planPrefsSheet() {
   const prefs = structuredClone({ ...defaultPrefs(), ...(db.settings.planPrefs || {}) });
   const body = h(`<div>
     <div class="field"><span>운동할 수 있는 요일</span><div class="pills dows" style="flex-wrap:wrap">${DOWS.map((d) => `<button type="button" class="pill ${prefs.days.includes(d) ? 'on' : ''}" data-d="${d}">${d}</button>`).join('')}</div></div>
-    <div class="field"><span>1회 운동 시간</span><div class="seg mins">${[30, 45, 60, 90].map((m) => `<button type="button" data-m="${m}" class="${prefs.minutes === m ? 'on' : ''}">${m}분</button>`).join('')}</div></div>
+    <div class="field"><span>1회 운동 시간</span><div class="seg mins">${[30, 45, 50, 60, 90].map((m) => `<button type="button" data-m="${m}" class="${prefs.minutes === m ? 'on' : ''}">${m}분</button>`).join('')}</div></div>
     <div class="field"><span>넣을 운동</span><div class="pills acts" style="flex-wrap:wrap">${ACTS.map(([k, l]) => `<button type="button" class="pill ${prefs.acts.includes(k) ? 'on' : ''}" data-a="${k}">${l}</button>`).join('')}</div></div>
     <details class="field eq-box"><summary class="eq-sum"></summary><div class="eq"></div></details>
     <label class="field"><span>요청사항 (선택)</span><textarea class="note" rows="4" placeholder="예: 무릎이 안 좋아요 / 수영은 주 2회만 / 어제 PT에서 하체(데드리프트, 와이드 스쿼트) 했어요">${esc(prefs.note)}</textarea></label>
