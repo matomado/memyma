@@ -950,7 +950,12 @@ function renderWorkoutAnalysis() {
   $view.appendChild(foldify(coach, 'wo-coach', ui.coach ? '최근 분석이 있어요 · 눌러서 보기' : '4주 기록을 보고 조언받기'));
 }
 
-const curPlan = () => (db.plan && (db.plan.week === weekStart(today()) || db.plan.days?.some((d) => d.date === today())) ? db.plan : null);
+// 이번 주(일요일 시작) 루틴만. 예전 월요일 시작 루틴은 그 월요일이 이번 주 안에 있을 때만(=지난 일요일에 시작한 주) 이어서 보여줌
+const curPlan = () => {
+  if (!db.plan) return null;
+  const ws = weekStart(today());
+  return db.plan.week >= ws && db.plan.week <= addDays(ws, 6) ? db.plan : null;
+};
 const PLAN_ICON = { weight: '🏋️', pt: '🧑‍🏫', swim: '🏊', cardio: '🏃', etc: '✨', rest: '😴' };
 
 /* ---------- PT ---------- */
