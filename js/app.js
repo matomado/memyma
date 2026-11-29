@@ -24,7 +24,7 @@ import {
 
 /* ================= 공통 유틸 ================= */
 const $view = document.getElementById('view');
-const ui = { prParts: [], prMin: 45, prNote: '', prRes: null, open: (() => { try { return JSON.parse(localStorage.getItem('memyma.open') || '{}'); } catch { return {}; } })(), mc: {}, mcMode: 'eval', mcSlot: null, date: today(), calMode: 'week', calAnchor: today(), ibRange: 7, woRange: 4, coach: '', pending: null };
+const ui = { mcImgs: [], prParts: [], prMin: 45, prNote: '', prRes: null, open: (() => { try { return JSON.parse(localStorage.getItem('memyma.open') || '{}'); } catch { return {}; } })(), mc: {}, mcMode: 'eval', mcSlot: null, date: today(), calMode: 'week', calAnchor: today(), ibRange: 7, woRange: 4, coach: '', pending: null };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = (v, d = 1) => (v == null || v === '' ? '-' : (+v).toFixed(d).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1'));
@@ -395,13 +395,19 @@ function mealCoachCard(d) {
   const res = ui.mc[key];
   const card = h(`<div class="card"><h2>🤖 식단 코치</h2>
     <div class="seg mc-mode">${[['eval', '평가'], ['ask', '🍗 먹고싶어'], ['rec', '끼니 추천'], ['week', '7일 점검']].map(([m, l]) => `<button type="button" data-m="${m}" class="${mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${mode === 'ask' ? `<textarea class="crave" rows="2" style="margin-top:10px" placeholder="예: 치킨 먹고 싶어요 / 떡볶이 먹어도 돼요? / 단 게 당겨요">${esc(ui.mcAsk || '')}</textarea>` : ''}
+    ${mode === 'ask' ? `<textarea class="crave" rows="2" style="margin-top:10px" placeholder="예: 치킨 먹고 싶어요 / 둘 중에 뭐 먹을까? / 단 게 당겨요">${esc(ui.mcAsk || '')}</textarea>
+      <div class="row wrap" style="margin-top:8px;gap:6px"><label class="btn sm">📷 사진 첨부<input type="file" accept="image/*" multiple hidden class="ask-img"></label>
+        ${ui.mcImgs.length ? `<span class="small muted">${ui.mcImgs.length}장 첨부됨</span><button type="button" class="btn sm ghost clr-img">사진 지우기</button>` : '<span class="small muted">메뉴 캡처·음식 사진 (비교도 돼요)</span>'}</div>
+      ${ui.mcImgs.length ? previews(ui.mcImgs) : ''}` : ''}
     ${mode === 'rec' || mode === 'ask' ? `<div class="pills" style="margin-top:10px">${MEAL_SLOTS.map(([k, l]) => `<button type="button" class="pill ${ui.mcSlot === k ? 'on' : ''}" data-s="${k}">${l}</button>`).join('')}</div>` : ''}
     <div class="mc-out" style="margin-top:12px"></div>
     <button class="btn primary block go">${mode === 'ask' ? '🤖 물어보기' : res ? '다시 받기' : mode === 'eval' ? '평가 받기' : mode === 'rec' ? '추천 받기' : '점검 받기'}</button></div>`);
   card.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { ui.mcMode = b.dataset.m; rerender(); }));
   card.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { ui.mcSlot = b.dataset.s; rerender(); }));
   card.querySelector('.crave')?.addEventListener('input', (e) => (ui.mcAsk = e.target.value)); // 끼니를 바꿔도 적은 글 유지
+  const imgIn = card.querySelector('.ask-img');
+  if (imgIn) imgIn.onchange = async (e) => { const j = await readImages(e.target.files); e.target.value = ''; ui.mcImgs = [...ui.mcImgs, ...j].slice(0, 6); rerender(); };
+  card.querySelector('.clr-img')?.addEventListener('click', () => { ui.mcImgs = []; rerender(); });
   const out = card.querySelector('.mc-out');
   const draw = (r) => {
     out.innerHTML = '';
@@ -451,10 +457,14 @@ function mealCoachCard(d) {
       if (mode === 'eval') r = await evaluateDay(ai, d, groupsOf);
       else if (mode === 'rec') r = await recommendMeal(ai, d, ui.mcSlot, groupsOf);
       else if (mode === 'ask') {
-        const q = (btn.parentElement.querySelector('.crave')?.value || ui.mcAsk || '').trim();
-        if (!q) { btn.disabled = false; btn.textContent = '🤖 물어보기'; return toast('먹고 싶은 걸 적어 주세요'); }
+        let q = (btn.parentElement.querySelector('.crave')?.value || ui.mcAsk || '').trim();
+        const imgs = [...ui.mcImgs];
+        if (!q && !imgs.length) { btn.disabled = false; btn.textContent = '🤖 물어보기'; return toast('먹고 싶은 걸 적거나 사진을 넣어 주세요'); }
+        if (!q) q = imgs.length > 1 ? '사진 속 메뉴 중에 뭐 먹을까요?' : '사진 속 음식 먹어도 될까요?';
         ui.mcAsk = q;
-        r = { ...(await askCraving(ai, d, ui.mcSlot, q, groupsOf)), q };
+        const aiImg = imgs.length && sample ? { sample: await sampleImageReady(), apiKey } : ai;
+        if (imgs.length && !aiImg.sample && !apiKey) throw { message: '사진을 보내려면 Claude 사진 사용을 허용해야 해요' };
+        r = { ...(await askCraving(aiImg, d, ui.mcSlot, q, groupsOf, imgs)), q: q + (imgs.length ? ` (사진 ${imgs.length}장)` : '') };
       }
       else {
         const live = h(`<div class="small" style="white-space:pre-wrap;line-height:1.65"></div>`);
