@@ -808,7 +808,7 @@ function workoutDetail(w) {
     const sets = (w.sets || []).filter((s) => s.name);
     if (sets.length) {
       const vol = sets.reduce((a, s) => a + setVolume(s), 0);
-      p.push(`${sets.length}종목`);
+      p.push(`${new Set(sets.map((x) => x.name.replace(/\s/g, ''))).size}종목`);
       if (vol) p.push(`볼륨 ${kc(vol)}kg`);
     }
   }
@@ -835,7 +835,7 @@ function renderWorkout() {
   const ws = workoutsOf(ui.date);
   const card = h(`<div class="card"><h2>운동 기록 <small>${ws.length ? `${kc(burnedOf(ui.date))} kcal 소모` : ''}</small></h2></div>`);
   card.appendChild(ws.length ? workoutList(ws) : h(`<div class="empty">이 날 운동 기록이 없어요</div>`));
-  const watch = h(`<label class="btn block" style="margin-top:12px">⌚ 애플워치 캡처로 추가 (여러 장 가능)<input type="file" accept="image/*" multiple hidden></label>`);
+  const watch = h(`<label class="btn block" style="margin-top:12px">⌚ 애플워치·운동앱 캡처로 추가 (여러 장 가능)<input type="file" accept="image/*" multiple hidden></label>`);
   watch.querySelector('input').onchange = async (e) => {
     const jpegs = await readImages(e.target.files);
     e.target.value = '';
@@ -1302,8 +1302,8 @@ async function planPrefsSheet() {
 
 async function watchSheet(jpegs) {
   const body = h(`<div>${previews(jpegs)}
-    <div class="out"><p class="row small"><span class="spinner"></span><span>Claude가 애플워치 기록을 읽는 중… (10~30초)</span></p></div></div>`);
-  const close = sheet('⌚ 애플워치 캡처', body);
+    <div class="out"><p class="row small"><span class="spinner"></span><span>Claude가 운동 기록을 읽는 중… (10~30초)</span></p></div></div>`);
+  const close = sheet('⌚ 운동 캡처', body);
   const out = body.querySelector('.out');
   const sample = await sampleImageReady();
   const apiKey = db.settings.apiKey;
@@ -1324,13 +1324,19 @@ async function watchSheet(jpegs) {
       : '분석 실패: ' + esc(err?.message || err)}</p>`;
     return;
   }
+  const fromApp = res.workouts.some((w) => w.sets?.length); // 운동 기록 앱 캡처인지
   const toPreset = (x) => {
-    const p = { date: x.date || ui.date, strokes: x.strokes, distance: x.distance, avgHr: x.avgHr, source: 'watch' };
+    const p = { date: x.date || ui.date, strokes: x.strokes, distance: x.distance, avgHr: x.avgHr, source: fromApp ? 'app' : 'watch' };
+    if (x.sets?.length) {
+      p.sets = x.sets; p.parts = x.parts?.length ? x.parts : [];
+      // 앱 캡처에 운동 시간이 없으면 세트 수로 추정 (세트+휴식 ≈ 2.5분)
+      if (x.duration == null) p.duration = Math.round(x.sets.reduce((a, r) => a + (+r.sets || 1), 0) * 2.5);
+    }
     if (x.duration != null) p.duration = x.duration;
     if (x.kcal != null) { p.kcal = x.kcal; p.kcalManual = true; }
     if (x.type === 'cardio') p.kind = x.kind;
     if (x.type === 'etc') p.title = x.title;
-    if (x.title) p.memo = `애플워치: ${x.title}`;
+    if (x.title) p.memo = fromApp ? `운동 앱 기록${p.sets?.length && x.duration == null ? ' (시간은 세트 수로 추정)' : ''}` : `애플워치: ${x.title}`;
     return p;
   };
   if (!res.workouts.length) {
@@ -1355,6 +1361,7 @@ async function watchSheet(jpegs) {
             if (kcal != null) { w.kcal = kcal; w.kcalManual = true; }
             if (x.avgHr) w.avgHr = x.avgHr;
             if (!w.duration && x.duration) w.duration = x.duration;
+            if (x.sets?.length && !(w.sets || []).length) { w.sets = x.sets; if (x.parts?.length) w.parts = x.parts; }
             w.watch = { title: x.title, duration: x.duration, kcal: x.kcal, avgHr: x.avgHr };
             w.memo = [w.memo, note].filter(Boolean).join('\n');
             save(); close(); rerender(); toast(`합쳤어요${kcal != null ? ` · ${kcal}kcal` : ''}`);
