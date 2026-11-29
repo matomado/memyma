@@ -15,6 +15,7 @@ import { lineChart, barChart } from './chart.js';
 import { analyzeFoodPhoto, analyzeFoodText, analyzeLabel, fillMacros } from './food-photo.js';
 import { analyzeWatch } from './watch.js';
 import { evaluateDay, recommendMeal, weeklyReview, askCraving } from './meal-coach.js';
+import { REC_PARTS, recommendParts } from './part-rec.js';
 import { weeklyStats, swimPaces, comments, coachPrompt, avgBase } from './workout-analysis.js';
 import {
   METRICS, METRIC, colorFor, standardRange, analyze,
@@ -23,7 +24,7 @@ import {
 
 /* ================= 공통 유틸 ================= */
 const $view = document.getElementById('view');
-const ui = { open: (() => { try { return JSON.parse(localStorage.getItem('memyma.open') || '{}'); } catch { return {}; } })(), mc: {}, mcMode: 'eval', mcSlot: null, date: today(), calMode: 'week', calAnchor: today(), ibRange: 7, woRange: 4, coach: '', pending: null };
+const ui = { prParts: [], prMin: 45, prNote: '', prRes: null, open: (() => { try { return JSON.parse(localStorage.getItem('memyma.open') || '{}'); } catch { return {}; } })(), mc: {}, mcMode: 'eval', mcSlot: null, date: today(), calMode: 'week', calAnchor: today(), ibRange: 7, woRange: 4, coach: '', pending: null };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = (v, d = 1) => (v == null || v === '' ? '-' : (+v).toFixed(d).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1'));
@@ -862,6 +863,7 @@ function renderWorkout() {
   }
   $view.appendChild(card);
 
+  $view.appendChild(partRecCard());
   $view.appendChild(planCard());
 
   // 이번 주 요약
@@ -951,6 +953,56 @@ function renderWorkoutAnalysis() {
 }
 
 // 이번 주(일요일 시작) 루틴만. 예전 월요일 시작 루틴은 그 월요일이 이번 주 안에 있을 때만(=지난 일요일에 시작한 주) 이어서 보여줌
+/* ---------- 부위 골라 오늘 운동 추천 ---------- */
+function partRecCard() {
+  const r = ui.prRes;
+  const card = h(`<div class="card"><h2>🎯 부위 골라 운동 추천</h2>
+    <div class="field"><span>하고 싶은 부위 (여러 개 가능)</span><div class="pills" style="flex-wrap:wrap">${REC_PARTS.map((p) => `<button type="button" class="pill ${ui.prParts.includes(p) ? 'on' : ''}" data-p="${p}">${p}</button>`).join('')}</div></div>
+    <div class="field"><span>운동 시간</span><div class="seg pr-min">${[30, 45, 50, 60].map((m) => `<button type="button" data-m="${m}" class="${ui.prMin === m ? 'on' : ''}">${m}분</button>`).join('')}</div></div>
+    <label class="field"><span>요청사항 (선택)</span><input type="text" class="pr-note" placeholder="예: 허리가 불편해요 / 머신 위주로" value="${esc(ui.prNote)}"></label>
+    <div class="pr-out"></div>
+    <button class="btn primary block go">🤖 오늘 운동 추천 받기</button></div>`);
+  card.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { const i = ui.prParts.indexOf(b.dataset.p); i >= 0 ? ui.prParts.splice(i, 1) : ui.prParts.push(b.dataset.p); b.classList.toggle('on'); }));
+  card.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { ui.prMin = +b.dataset.m; card.querySelectorAll('.pr-min button').forEach((x) => x.classList.toggle('on', x === b)); }));
+  card.querySelector('.pr-note').oninput = (e) => (ui.prNote = e.target.value);
+  const out = card.querySelector('.pr-out');
+  const draw = (res) => {
+    out.innerHTML = '';
+    if (!res) return;
+    if (res.error) { out.appendChild(h(`<p class="small up">${esc(res.error)}</p>`)); return; }
+    if (res.warning) out.appendChild(h(`<div class="today-plan" style="margin-bottom:8px"><span>⚠️ ${esc(res.warning)}</span></div>`));
+    if (res.summary) out.appendChild(h(`<p class="small" style="margin:0 0 8px"><b>${esc(res.parts.join('·'))} · ${res.minutes}분</b> — ${esc(res.summary)}</p>`));
+    const ul = h(`<ul class="pd-items" style="margin:0 0 8px"></ul>`);
+    res.items.forEach((x) => ul.appendChild(h(`<li><b>${esc(x.name)}</b> <span>${x.sets}세트 × ${esc(x.reps)}회${x.lastKg ? ` · 지난번 ${x.lastKg}kg` : ''}${x.detail ? ` · ${esc(x.detail)}` : ''}</span></li>`)));
+    out.appendChild(ul);
+    res.tips.forEach((t) => out.appendChild(h(`<div class="small">💡 ${esc(t)}</div>`)));
+    const go = h(`<button class="btn block" style="margin:10px 0 8px">🏋️ 이 운동 기록하기</button>`);
+    go.onclick = () => {
+      const formParts = [...new Set(res.parts.map((p) => (p === '엉덩이' ? '하체' : p)))];
+      workoutForm(null, 'weight', { duration: res.minutes, parts: formParts, sets: res.items.map((x) => ({ name: x.name, kg: x.lastKg || '', reps: '', sets: x.sets })), memo: `추천: ${res.parts.join('·')} 운동` });
+    };
+    out.appendChild(go);
+  };
+  draw(r);
+  const btn = card.querySelector('.go');
+  btn.onclick = async () => {
+    if (!ui.prParts.length) return toast('부위를 하나 이상 골라 주세요');
+    const sample = await sampleReady();
+    const apiKey = db.settings.apiKey;
+    if (!sample && !apiKey) { draw({ error: window.claude?.use ? 'Claude 사용을 허용해야 쓸 수 있어요. 새로고침한 뒤 허용을 눌러 주세요.' : '이 기능은 claude.ai 링크로 열거나 설정에 API 키를 넣으면 쓸 수 있어요.' }); return; }
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 운동 짜는 중… (10~30초)';
+    try {
+      ui.prRes = await recommendParts({ sample, apiKey, parts: [...ui.prParts], minutes: ui.prMin, note: ui.prNote.trim() });
+      draw(ui.prRes);
+    } catch (err) {
+      console.error(err);
+      draw({ error: err?.code === 'rate_limited' ? '지금은 Claude 사용량이 많아요. 잠시 후 다시 눌러 주세요.' : '추천을 받지 못했어요. 다시 눌러 주세요.' });
+    }
+    btn.disabled = false; btn.textContent = '🤖 다시 추천 받기';
+  };
+  return foldify(card, 'part-rec', r && !r.error ? `${r.parts.join('·')} ${r.minutes}분 추천 있음 · 눌러서 보기` : '가슴·등·하체… 고르면 오늘 할 종목을 짜줘요');
+}
+
 const curPlan = () => {
   if (!db.plan) return null;
   const ws = weekStart(today());
