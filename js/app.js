@@ -14,7 +14,7 @@ import { ROUTINE, ROUTINE_NAMES, repsList, setVolume, setText, lastKg, altsOf, p
 import { lineChart, barChart } from './chart.js';
 import { analyzeFoodPhoto, analyzeFoodText, analyzeLabel, fillMacros } from './food-photo.js';
 import { analyzeWatch } from './watch.js';
-import { evaluateDay, recommendMeal, weeklyReview, askCraving } from './meal-coach.js';
+import { evaluateDay, recommendMeal, weeklyReview, askCraving, reviewPlan } from './meal-coach.js';
 import { REC_PARTS, recommendParts } from './part-rec.js';
 import { weeklyStats, swimPaces, comments, coachPrompt, avgBase } from './workout-analysis.js';
 import {
@@ -24,7 +24,7 @@ import {
 
 /* ================= 공통 유틸 ================= */
 const $view = document.getElementById('view');
-const ui = { mcImgs: [], prParts: [], prMin: 45, prNote: '', prRes: null, open: (() => { try { return JSON.parse(localStorage.getItem('memyma.open') || '{}'); } catch { return {}; } })(), mc: {}, mcMode: 'eval', mcSlot: null, date: today(), calMode: 'week', calAnchor: today(), ibRange: 7, woRange: 4, coach: '', pending: null };
+const ui = { mcImgs: [], mcPlanText: '', mcPlanDate: null, prParts: [], prMin: 45, prNote: '', prRes: null, open: (() => { try { return JSON.parse(localStorage.getItem('memyma.open') || '{}'); } catch { return {}; } })(), mc: {}, mcMode: 'eval', mcSlot: null, date: today(), calMode: 'week', calAnchor: today(), ibRange: 7, woRange: 4, coach: '', pending: null };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = (v, d = 1) => (v == null || v === '' ? '-' : (+v).toFixed(d).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1'));
@@ -391,20 +391,25 @@ function mealCoachCard(d) {
     ui.mcSlot = main.slice(lastIdx + 1).find((k) => !(meals[k] || []).length) || 'snack';
     ui.mcSlotDate = d;
   }
-  const key = mode === 'week' ? 'week:' + today() : mode === 'rec' ? `rec:${d}:${ui.mcSlot}` : mode === 'ask' ? `ask:${d}` : `eval:${d}`;
+  if (!ui.mcPlanDate || ui.mcPlanDate < today()) ui.mcPlanDate = addDays(today(), 1);
+  const key = mode === 'week' ? 'week:' + today() : mode === 'rec' ? `rec:${d}:${ui.mcSlot}` : mode === 'ask' ? `ask:${d}` : mode === 'plan' ? `plan:${ui.mcPlanDate}` : `eval:${d}`;
   const res = ui.mc[key];
   const card = h(`<div class="card"><h2>🤖 식단 코치</h2>
-    <div class="seg mc-mode">${[['eval', '평가'], ['ask', '🍗 먹고싶어'], ['rec', '끼니 추천'], ['week', '7일 점검']].map(([m, l]) => `<button type="button" data-m="${m}" class="${mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg mc-mode">${[['eval', '평가'], ['ask', '먹고싶어'], ['plan', '계획 점검'], ['rec', '추천'], ['week', '7일']].map(([m, l]) => `<button type="button" data-m="${m}" class="${mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${mode === 'ask' ? `<textarea class="crave" rows="2" style="margin-top:10px" placeholder="예: 치킨 먹고 싶어요 / 둘 중에 뭐 먹을까? / 단 게 당겨요">${esc(ui.mcAsk || '')}</textarea>
       <div class="row wrap" style="margin-top:8px;gap:6px"><label class="btn sm">📷 사진 첨부<input type="file" accept="image/*" multiple hidden class="ask-img"></label>
         ${ui.mcImgs.length ? `<span class="small muted">${ui.mcImgs.length}장 첨부됨</span><button type="button" class="btn sm ghost clr-img">사진 지우기</button>` : '<span class="small muted">메뉴 캡처·음식 사진 (비교도 돼요)</span>'}</div>
       ${ui.mcImgs.length ? previews(ui.mcImgs) : ''}` : ''}
+    ${mode === 'plan' ? `<div class="pills" style="margin-top:10px">${[0, 1, 2].map((i) => { const dd = addDays(today(), i); return `<button type="button" class="pill ${ui.mcPlanDate === dd ? 'on' : ''}" data-pd="${dd}">${['오늘', '내일', '모레'][i]} ${parseISO(dd).getDate()}일</button>`; }).join('')}</div>
+      <textarea class="plan-text" rows="3" style="margin-top:8px" placeholder="예: 아침 오트밀+우유, 점심 일반식, 저녁 닭가슴살+밥, 간식 바나나 1개 어때?">${esc(ui.mcPlanText)}</textarea>` : ''}
     ${mode === 'rec' || mode === 'ask' ? `<div class="pills" style="margin-top:10px">${MEAL_SLOTS.map(([k, l]) => `<button type="button" class="pill ${ui.mcSlot === k ? 'on' : ''}" data-s="${k}">${l}</button>`).join('')}</div>` : ''}
     <div class="mc-out" style="margin-top:12px"></div>
-    <button class="btn primary block go">${mode === 'ask' ? '🤖 물어보기' : res ? '다시 받기' : mode === 'eval' ? '평가 받기' : mode === 'rec' ? '추천 받기' : '점검 받기'}</button></div>`);
+    <button class="btn primary block go">${mode === 'plan' ? '🤖 계획 점검 받기' : mode === 'ask' ? '🤖 물어보기' : res ? '다시 받기' : mode === 'eval' ? '평가 받기' : mode === 'rec' ? '추천 받기' : '점검 받기'}</button></div>`);
   card.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { ui.mcMode = b.dataset.m; rerender(); }));
   card.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { ui.mcSlot = b.dataset.s; rerender(); }));
   card.querySelector('.crave')?.addEventListener('input', (e) => (ui.mcAsk = e.target.value)); // 끼니를 바꿔도 적은 글 유지
+  card.querySelector('.plan-text')?.addEventListener('input', (e) => (ui.mcPlanText = e.target.value));
+  card.querySelectorAll('[data-pd]').forEach((b) => (b.onclick = () => { ui.mcPlanDate = b.dataset.pd; rerender(); }));
   const imgIn = card.querySelector('.ask-img');
   if (imgIn) imgIn.onchange = async (e) => { const j = await readImages(e.target.files); e.target.value = ''; ui.mcImgs = [...ui.mcImgs, ...j].slice(0, 6); rerender(); };
   card.querySelector('.clr-img')?.addEventListener('click', () => { ui.mcImgs = []; rerender(); });
@@ -412,7 +417,7 @@ function mealCoachCard(d) {
   const draw = (r) => {
     out.innerHTML = '';
     if (!r) {
-      out.appendChild(h(`<p class="small muted" style="margin:0">${mode === 'ask' ? '먹고 싶은 걸 적으면 오늘 먹은 양과 남은 칼로리를 보고, 먹어도 될지·얼마나 먹을지·대안을 알려줘요. 위에서 어느 끼니에 먹을지 골라 주세요.' : mode === 'eval' ? '이날 먹은 걸 보고 점수와 잘한 점·고칠 점을 알려줘요.' : mode === 'rec' ? '남은 칼로리와 자주 먹는 음식을 보고 조합을 추천해요. 고르면 바로 추가돼요.' : '최근 7일 식단 패턴을 체중 변화와 함께 점검해요.'}</p>`));
+      out.appendChild(h(`<p class="small muted" style="margin:0">${mode === 'plan' ? '먹을 계획을 적으면 끼니별 kcal를 추정해서 목표와 비교하고, 균형과 고칠 점을 알려줘요. 괜찮으면 그날 식단에 미리 넣을 수 있어요.' : mode === 'ask' ? '먹고 싶은 걸 적으면 오늘 먹은 양과 남은 칼로리를 보고, 먹어도 될지·얼마나 먹을지·대안을 알려줘요. 위에서 어느 끼니에 먹을지 골라 주세요.' : mode === 'eval' ? '이날 먹은 걸 보고 점수와 잘한 점·고칠 점을 알려줘요.' : mode === 'rec' ? '남은 칼로리와 자주 먹는 음식을 보고 조합을 추천해요. 고르면 바로 추가돼요.' : '최근 7일 식단 패턴을 체중 변화와 함께 점검해요.'}</p>`));
       return;
     }
     if (r.error) { out.appendChild(h(`<p class="small up" style="margin:0">${esc(r.error)}</p>`)); return; }
@@ -438,6 +443,30 @@ function mealCoachCard(d) {
         };
         out.appendChild(box);
       });
+    } else if (mode === 'plan') {
+      const tot = r.meals.reduce((a, m) => a + m.items.reduce((b, x) => b + x.kcal, 0), 0);
+      const target = db.settings.kcalTarget;
+      const dl = r.date === today() ? '오늘' : r.date === addDays(today(), 1) ? '내일' : fmtShort(r.date);
+      out.appendChild(h(`<div class="row between small" style="margin-bottom:4px"><b>${dl} 계획 합계 ${kc(tot)} kcal</b><span class="${tot > target ? 'up' : 'muted'}">목표 ${kc(target)} · ${tot > target ? kc(tot - target) + ' 초과' : kc(target - tot) + ' 남음'}</span></div>`));
+      out.appendChild(h(`<div class="bar ${tot > target ? 'over' : ''}" style="margin-bottom:10px"><i style="width:${Math.min(100, (tot / target) * 100)}%"></i></div>`));
+      if (r.answer) out.appendChild(h(`<p class="small" style="margin:0 0 10px;line-height:1.6">${esc(r.answer)}</p>`));
+      for (const m of r.meals) {
+        const l = MEAL_SLOTS.find(([k]) => k === m.slot)[1];
+        out.appendChild(h(`<div class="rec-opt"><div class="row between"><b>${l}</b><span class="small" style="font-weight:700">${kc(m.items.reduce((a, x) => a + x.kcal, 0))}kcal</span></div>
+          <div class="small muted" style="margin:4px 0">${m.items.map((x) => `${esc(x.name)} ${nf(x.amount, 2)}${esc(x.unit)} ${kc(x.kcal)}`).join(' · ')}</div>
+          ${m.comment ? `<div class="small">${esc(m.comment)}</div>` : ''}</div>`));
+      }
+      r.fixes.forEach((t) => out.appendChild(h(`<div class="pt small"><span class="dot" style="background:#f2a33a"></span><div>${esc(t)}</div></div>`)));
+      if (r.meals.length) {
+        const add = h(`<button class="btn block" style="margin-top:10px">📥 이 계획을 ${dl} 식단에 넣기</button>`);
+        add.onclick = () => {
+          let n = 0;
+          for (const m of r.meals) { const arr = ensureDayMeals(r.date)[m.slot]; for (const x of m.items) { arr.push({ id: uid(), foodId: x.foodId || uid(), name: x.name, amount: x.amount, unit: x.unit, kcal: x.kcal, qty: 1, groups: x.groups }); n++; } }
+          save(); toast(`${dl} 식단에 ${n}개 넣었어요. 실제로 먹은 뒤 양을 고쳐 주세요`);
+          add.disabled = true; add.textContent = '✓ 넣었어요';
+        };
+        out.appendChild(add);
+      }
     } else {
       out.appendChild(h(`<div class="small" style="white-space:pre-wrap;line-height:1.65"></div>`)).textContent = r.text;
     }
@@ -456,6 +485,15 @@ function mealCoachCard(d) {
       let r;
       if (mode === 'eval') r = await evaluateDay(ai, d, groupsOf);
       else if (mode === 'rec') r = await recommendMeal(ai, d, ui.mcSlot, groupsOf);
+      else if (mode === 'plan') {
+        const text = (btn.parentElement.querySelector('.plan-text')?.value || ui.mcPlanText || '').trim();
+        if (!text) { btn.disabled = false; btn.textContent = '🤖 계획 점검 받기'; return toast('먹을 계획을 적어 주세요'); }
+        ui.mcPlanText = text;
+        const pd = curPlan()?.days.find((x) => x.date === ui.mcPlanDate);
+        const pt = ptPlanOn(ui.mcPlanDate);
+        const dayNote = [pd && pd.type !== 'rest' ? `추천 루틴: ${pd.title}${pd.duration ? ' ' + pd.duration + '분' : ''}` : pd ? '추천 루틴상 쉬는 날' : '', pt ? `PT 예약 ${pt.time || ''}` : ''].filter(Boolean).join(', ');
+        r = await reviewPlan(ai, ui.mcPlanDate, text, groupsOf, dayNote);
+      }
       else if (mode === 'ask') {
         let q = (btn.parentElement.querySelector('.crave')?.value || ui.mcAsk || '').trim();
         const imgs = [...ui.mcImgs];
@@ -478,10 +516,10 @@ function mealCoachCard(d) {
       draw({ error: err?.code === 'rate_limited' ? '지금은 Claude 사용량이 많아요. 잠시 후 다시 눌러 주세요.' : err?.code === 'not_granted' ? 'Claude 사용을 허용해야 쓸 수 있어요.' : err?.code === 'invalid_json' ? '답을 제대로 받지 못했어요. 다시 눌러 주세요.' : '받지 못했어요: ' + (err?.message || err) });
     }
     btn.disabled = false;
-    btn.textContent = mode === 'ask' ? '🤖 물어보기' : '다시 받기';
+    btn.textContent = mode === 'ask' ? '🤖 물어보기' : mode === 'plan' ? '🤖 다시 점검 받기' : '다시 받기';
   };
   const evalRes = ui.mc[`eval:${d}`];
-  return foldify(card, 'meal-coach', evalRes && !evalRes.error ? `${isToday ? '오늘' : '이날'} ${evalRes.score}점 · 먹고 싶은 거 물어보기 · 끼니 추천` : '평가 · 먹고 싶은 거 물어보기 · 끼니 추천 · 7일 점검');
+  return foldify(card, 'meal-coach', evalRes && !evalRes.error ? `${isToday ? '오늘' : '이날'} ${evalRes.score}점 · 먹고 싶은 거 물어보기 · 끼니 추천` : '평가 · 먹고싶어 · 계획 점검 · 추천 · 7일 점검');
 }
 
 function foodUseCount() {

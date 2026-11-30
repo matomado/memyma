@@ -182,3 +182,49 @@ ${jpegs.length ? `\n[첨부 사진 ${jpegs.length}장] 메뉴·음식·영양정
   })).filter((o) => o.items.length);
   return { note: String(out?.answer || ''), options, isAsk: true };
 }
+
+/* ---------- 5. 식단 계획 점검 ("내일 아침 오트밀+우유 … 어때?") ---------- */
+const SLOT_KEYS = MEAL_SLOTS.map(([k]) => k);
+const PLAN_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['answer', 'fixes', 'meals'],
+  properties: {
+    answer: { type: 'string' },
+    fixes: { type: 'array', items: { type: 'string' } },
+    meals: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['slot', 'comment', 'items'], properties: {
+      slot: { type: 'string', enum: SLOT_KEYS }, comment: { type: 'string' },
+      items: REC_SCHEMA.properties.options.items.properties.items,
+    } } },
+  },
+};
+export async function reviewPlan(ai, d, text, groupsOf, dayNote = '') {
+  const prompt = `당신은 다정하지만 현실적인 다이어트 식단 코치입니다. 이 사람이 ${d} 식단 계획을 적었어요. 점검해 주세요.
+
+계획: "${text.replace(/"/g, "'").slice(0, 500)}"
+
+${principles()}
+
+[그날 운동 계획] ${dayNote || '정보 없음'}
+[체중 추세] ${weightLine() || '기록 부족'}
+${d === today() && hasMeals(d) ? `[오늘 이미 먹은 것] ${intakeOf(d)}kcal\n${dayText(d, groupsOf)}\n` : ''}
+[자주 먹는 음식 — 같은 음식이면 이 kcal·기준량을 쓰기]
+${library() || '(없음)'}
+
+규칙:
+• meals: 계획에 적힌 끼니마다 하나씩(slot: breakfast 아침 / lunch 점심 / dinner 저녁 / snack 간식). items 는 음식별로, 양이 안 적혀 있으면 한국 일반 1인분(다이어트 중 기준: 밥은 2/3~1공기, 오트밀 40g, 우유 200ml, 닭가슴살 100g 등)으로 정하고 kcal 추정. "일반식"처럼 막연하면 흔한 한식 백반(밥 1공기+국+반찬 2~3가지) 정도로 잡고 그렇다고 comment 에 적기. 자주 먹는 음식이면 foodId·기준량 배수로.
+• comment: 그 끼니 한 줄 평(탄수·단백·섬유 균형, 양).
+• answer: 3~4문장. 하루 합계 kcal 를 목표와 비교하고 전체 평가. 한국어 존댓말, 마크다운 없이.
+• fixes: 고치면 좋을 점 0~3개, 구체적인 음식·양·kcal 숫자로(예: "점심 일반식은 밥을 2/3공기로 줄이면 약 100kcal 줄어요", "저녁에 채소 반찬을 곁들이면 섬유질이 채워져요").
+• 너무 적게 먹는 계획(목표보다 300kcal 이상 부족)도 근손실·요요 위험이라고 알려주기.`;
+  const hint = '{"answer": "...", "fixes": ["..."], "meals": [{"slot": "breakfast", "comment": "...", "items": [{"foodId": "id 또는 null", "name": "...", "amount": 숫자, "unit": "...", "kcal": 숫자, "groups": ["carb"]}]}]}';
+  const out = await askJSON(ai, prompt, PLAN_SCHEMA, hint);
+  const ids = new Set(db.foods.map((f) => f.id));
+  const meals = (out?.meals || []).filter((m) => SLOT_KEYS.includes(m?.slot)).map((m) => ({
+    slot: m.slot, comment: String(m.comment || ''),
+    items: (m.items || []).filter((x) => x && x.name && isFinite(+x.kcal)).map((x) => ({
+      foodId: ids.has(x.foodId) ? x.foodId : null, name: String(x.name).slice(0, 40),
+      amount: +x.amount > 0 ? +x.amount : 1, unit: String(x.unit || '인분').slice(0, 16), kcal: Math.max(0, Math.round(+x.kcal)),
+      groups: Array.isArray(x.groups) ? x.groups.filter((g) => GL[g]) : [],
+    })),
+  })).filter((m) => m.items.length);
+  return { answer: String(out?.answer || ''), fixes: (out?.fixes || []).filter((t) => typeof t === 'string').slice(0, 3), meals, date: d, text };
+}
