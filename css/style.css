@@ -351,3 +351,7 @@ details.fold[open] > summary .chev { transform: rotate(-90deg); }
 .ex-set .x, .ex-card .row .x { padding: 0; }
 /* 저장 버튼은 시트 아래에 항상 보이게 */
 .sheet .sticky-save { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); background: #fff; margin: 0 -16px calc(-18px - env(safe-area-inset-bottom, 0px)); padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -6px 12px -8px rgba(0,0,0,.15); z-index: 3; }
+/* 아이폰: 블러(backdrop-filter) 카드와 같이 스크롤할 때 고정 탭이 사라지는 문제 방지 → 별도 레이어로 */
+#tabbar, #top { -webkit-transform: translateZ(0); transform: translateZ(0); will-change: transform; isolation: isolate; }
+#tabbar { z-index: 40; }
+body.bg-full .card { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
