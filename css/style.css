@@ -338,3 +338,16 @@ details.fold[open] > summary .chev { transform: rotate(-90deg); }
 .fold-head .plus { flex: none; width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 20px; line-height: 1; cursor: pointer; color: var(--accent); }
 .mc-mode button { white-space: nowrap; font-size: 13px; padding: 9px 2px; letter-spacing: -0.3px; }
 .mc-mode ~ .thumbs img { height: 96px; }
+/* ---------- 종목별 세트 입력 ---------- */
+.ex-card { border: 1px solid var(--line); border-radius: 14px; padding: 10px; margin-bottom: 10px; background: #fff; }
+.ex-no { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 800; display: grid; place-items: center; }
+.ex-card .ex-name { height: 40px; font-weight: 700; }
+.ex-card .lv { margin: 6px 0 2px 28px; }
+.ex-sets { margin: 6px 0; }
+.ex-set { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto minmax(0, 1fr) auto 24px; align-items: center; gap: 6px; margin-bottom: 6px; }
+.ex-set .set-no { font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; }
+.ex-set input { height: 38px; padding: 0 8px; text-align: right; }
+.ex-set .u { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ex-set .x, .ex-card .row .x { padding: 0; }
+/* 저장 버튼은 시트 아래에 항상 보이게 */
+.sheet .sticky-save { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); background: #fff; margin: 0 -16px calc(-18px - env(safe-area-inset-bottom, 0px)); padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -6px 12px -8px rgba(0,0,0,.15); z-index: 3; }

@@ -865,10 +865,21 @@ function workoutDetail(w) {
   return p.join(' · ');
 }
 
+/** 종목별 한 줄: "스미스머신 백스쿼트 20kg×20 · 25kg×20 · 35kg×20,20" */
+function setsByExercise(sets) {
+  const groups = [];
+  for (const r of (sets || []).filter((x) => x.name)) {
+    const g = groups[groups.length - 1];
+    const part = `${r.kg !== '' && r.kg != null ? r.kg + 'kg×' : ''}${repsList(r).join(',')}`;
+    if (g && g.name === r.name) g.parts.push(part); else groups.push({ name: r.name, parts: [part] });
+  }
+  return groups.map((g) => `<b style="font-weight:600">${esc(g.name)}</b> ${esc(g.parts.join(' · '))}`).join('<br>');
+}
+
 function workoutList(ws, editable = true) {
   const ul = h(`<ul class="list"></ul>`);
   ws.forEach((w) => {
-    const sets = w.type === 'weight' || w.type === 'pt' ? (w.sets || []).filter((s) => s.name).map((s) => `${esc(s.name)} ${esc(setText(s))}`).join('<br>') : '';
+    const sets = w.type === 'weight' || w.type === 'pt' ? setsByExercise(w.sets) : '';
     const li = h(`<li style="align-items:flex-start"><span class="tag ${w.type}">${TYPE[w.type].icon} ${TYPE[w.type].label}</span>
       <div class="name"><b>${esc(workoutDetail(w)) || '-'}</b>${sets ? `<span class="sub">${sets}</span>` : ''}${w.memo ? `<span class="sub">📝 ${esc(w.memo)}</span>` : ''}</div>
       <span class="kcal">${kc(w.kcal || 0)}<span class="small muted"> kcal</span></span></li>`);
@@ -1472,7 +1483,23 @@ async function watchSheet(jpegs) {
 
 function workoutForm(existing, type, preset = {}) {
   const w = existing ? structuredClone(existing) : { id: uid(), date: ui.date, type, duration: type === 'swim' ? 50 : type === 'weight' ? 60 : type === 'pt' ? 50 : 30, ptNo: type === 'pt' ? nextPtNo() : null, intensity: 'mid', strokes: [], parts: [], sets: [], kind: '러닝', distance: '', memo: '', title: '', kcal: 0, kcalManual: false, avgHr: null, ...preset };
-  if ((w.type === 'weight' || w.type === 'pt') && !w.sets.length) w.sets.push({ name: '', kg: '', reps: '', sets: '' });
+  // 종목별 묶음으로 입력 (저장할 때 무게가 같은 세트끼리 다시 줄로 합침)
+  const toEx = (rows) => {
+    const ex = [];
+    for (const r of rows || []) {
+      const name = String(r.name || '').trim();
+      let e = ex[ex.length - 1];
+      if (!e || e.name !== name || !name) { e = { name, sets: [] }; ex.push(e); }
+      const list = repsList(r);
+      if (list.length) list.forEach((n) => e.sets.push({ kg: r.kg ?? '', reps: n }));
+      else for (let i = 0; i < Math.max(1, +r.sets || 1); i++) e.sets.push({ kg: r.kg ?? '', reps: '' });
+    }
+    return ex;
+  };
+  if (w.type === 'weight' || w.type === 'pt') {
+    w.ex = toEx(w.sets);
+    if (!w.ex.length) w.ex.push({ name: '', sets: [{ kg: '', reps: '' }] });
+  }
   const body = h(`<div>
     <label class="field"><span>날짜</span><input type="date" class="dt" value="${w.date}"></label>
     <div class="typed"></div>
@@ -1484,7 +1511,7 @@ function workoutForm(existing, type, preset = {}) {
     <p class="help auto"></p>
     <div class="field"><span>강도</span><div class="seg it">${INTENSITY.map(([k, l]) => `<button type="button" data-k="${k}" class="${w.intensity === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <label class="field"><span>${w.type === 'pt' ? '트레이너 피드백 · 메모' : '메모'}</span><textarea class="me" placeholder="${w.type === 'pt' ? '트레이너 피드백, 배운 자세 포인트, 숙제' : '컨디션, 느낀 점 등'}">${esc(w.memo)}</textarea></label>
-    <div class="row"><button class="btn primary grow" data-a="s">저장</button>${existing ? '<button class="btn danger" data-a="d">삭제</button>' : ''}</div>
+    <div class="row sticky-save"><button class="btn primary grow" data-a="s">저장</button>${existing ? '<button class="btn danger" data-a="d">삭제</button>' : ''}</div>
   </div>`);
   const typed = body.querySelector('.typed');
   const kcIn = body.querySelector('.kc');
@@ -1527,39 +1554,47 @@ function workoutForm(existing, type, preset = {}) {
       }
       typed.appendChild(h(`<div class="field"><span>부위</span></div>`)).appendChild(pills(PARTS, w.parts, true, (x) => toggle(w.parts, x)));
       const box = h(`<div class="field"><span>종목</span>
-        <button type="button" class="btn sm block tpl" style="margin:6px 0">📋 내 무분할 루틴 불러오기</button>
-        <div class="set-head"><span>운동</span><span>kg</span><span>세트별 회수</span><span>세트</span><span></span></div><div class="sets"></div>
-        <p class="help" style="margin-top:0">세트별 회수는 쉼표나 점으로 이어서 적어요. 예: 10,9,9,8,6</p>
+        <button type="button" class="btn sm block tpl" style="margin:6px 0 10px">📋 내 무분할 루틴 불러오기</button>
+        <div class="exs"></div>
         <datalist id="lifts">${[...new Set([...ROUTINE_NAMES, ...LIFTS])].map((l) => `<option>${l}</option>`).join('')}</datalist>
-        <button type="button" class="btn sm ghost add">+ 종목 추가</button></div>`);
-      const setsEl = box.querySelector('.sets');
-      w.sets.forEach((s, i) => {
-        const r = h(`<div><div class="set-row"><input type="text" list="lifts" placeholder="운동명" value="${esc(s.name)}"><input type="number" inputmode="decimal" value="${s.kg}"><input type="text" inputmode="decimal" placeholder="10,9,9,8,6" value="${esc(s.reps)}"><input type="number" inputmode="numeric" value="${s.sets}"><button type="button" class="x">×</button></div><div class="lv"></div></div>`);
-        const [n, kg, reps, st] = r.querySelectorAll('input');
-        const lv = r.querySelector('.lv');
+        <button type="button" class="btn sm block add">+ 종목 추가</button></div>`);
+      const exsEl = box.querySelector('.exs');
+      w.ex.forEach((e, ei) => {
+        const card = h(`<div class="ex-card"><div class="row" style="gap:6px"><span class="ex-no">${ei + 1}</span><input type="text" list="lifts" class="ex-name grow" placeholder="운동명 (예: 스미스머신 백스쿼트)" value="${esc(e.name)}"><button type="button" class="x" aria-label="종목 삭제">×</button></div>
+          <div class="lv"></div><div class="ex-sets"></div>
+          <button type="button" class="btn sm ghost add-set">+ 세트 (앞 세트 복사)</button></div>`);
+        const nameIn = card.querySelector('.ex-name');
+        const lv = card.querySelector('.lv');
         const hint = () => {
-          const p = progressHint(s.name, w.date, w.id);
-          const alts = altsOf(s.name);
-          lv.className = 'lv ' + (p?.level || '');
-          lv.textContent = p ? p.text + (alts.length ? `  ·  대체: ${alts.slice(0, 3).join(', ')}` : '') : '';
+          const p = progressHint(e.name, w.date, w.id);
+          const show = p && !p.text.startsWith('첫 기록'); // 지난 기록이 있을 때만
+          lv.className = 'lv ' + (show ? p.level : '');
+          lv.textContent = show ? p.text : '';
         };
-        n.oninput = () => { s.name = n.value; hint(); };
-        n.onchange = () => { if (!s.kg && lastKg(s.name)) { s.kg = lastKg(s.name); kg.value = s.kg; } };
-        kg.oninput = () => (s.kg = kg.value);
-        reps.oninput = () => { s.reps = reps.value; const l = repsList({ reps: s.reps, sets: 1 }); if (l.length > 1) { s.sets = l.length; st.value = l.length; } };
-        st.oninput = () => (s.sets = st.value);
-        r.querySelector('.x').onclick = () => { w.sets.splice(i, 1); drawTyped(); };
+        nameIn.oninput = () => { e.name = nameIn.value; hint(); };
+        nameIn.onchange = () => { if (!e.sets.some((x) => x.kg !== '' && x.kg != null) && lastKg(e.name)) { e.sets.forEach((x) => (x.kg = lastKg(e.name))); drawTyped(); } };
+        card.querySelector('.ex-name + .x').onclick = () => { w.ex.splice(ei, 1); if (!w.ex.length) w.ex.push({ name: '', sets: [{ kg: '', reps: '' }] }); drawTyped(); };
+        const setsEl = card.querySelector('.ex-sets');
+        e.sets.forEach((st, si) => {
+          const r = h(`<div class="ex-set"><span class="set-no">${si + 1}</span><input type="number" inputmode="decimal" step="any" placeholder="kg" value="${st.kg ?? ''}"><span class="u">kg ×</span><input type="number" inputmode="numeric" placeholder="회" value="${st.reps ?? ''}"><span class="u">회</span><button type="button" class="x" aria-label="세트 삭제">×</button></div>`);
+          const [kgIn, repIn] = r.querySelectorAll('input');
+          kgIn.oninput = () => (st.kg = kgIn.value);
+          repIn.oninput = () => (st.reps = repIn.value);
+          r.querySelector('.x').onclick = () => { e.sets.splice(si, 1); if (!e.sets.length) e.sets.push({ kg: '', reps: '' }); drawTyped(); };
+          setsEl.appendChild(r);
+        });
+        card.querySelector('.add-set').onclick = () => { const l = e.sets[e.sets.length - 1] || {}; e.sets.push({ kg: l.kg ?? '', reps: l.reps ?? '' }); drawTyped(); };
         hint();
-        setsEl.appendChild(r);
+        exsEl.appendChild(card);
       });
-      box.querySelector('.add').onclick = () => { const l = w.sets[w.sets.length - 1]; w.sets.push({ name: '', kg: l?.kg || '', reps: '', sets: l?.sets || '' }); drawTyped(); };
+      box.querySelector('.add').onclick = () => { w.ex.push({ name: '', sets: [{ kg: '', reps: '' }] }); drawTyped(); };
       box.querySelector('.tpl').onclick = () => {
-        w.sets = w.sets.filter((x) => x.name.trim());
+        w.ex = w.ex.filter((x) => x.name.trim());
         const picks = myRoutine(db.settings);
-        for (const g of picks) if (!w.sets.some((x) => x.name.replace(/\s/g, '') === g.name.replace(/\s/g, ''))) w.sets.push({ name: g.name, kg: lastKg(g.name), reps: '', sets: 5 });
+        for (const g of picks) if (!w.ex.some((x) => x.name.replace(/\s/g, '') === g.name.replace(/\s/g, ''))) w.ex.push({ name: g.name, sets: Array.from({ length: 5 }, () => ({ kg: lastKg(g.name), reps: '' })) });
         for (const p of ['등', '가슴', '하체', '어깨', '팔']) if (!w.parts.includes(p)) w.parts.push(p);
         drawTyped();
-        toast(`내 무분할 루틴 ${picks.length}종목을 불러왔어요 (설정에서 바꿀 수 있어요)`);
+        toast(`내 무분할 루틴 ${picks.length}종목을 불러왔어요 (각 5세트)`);
       };
       typed.appendChild(box);
     } else {
@@ -1580,7 +1615,24 @@ function workoutForm(existing, type, preset = {}) {
     w.avgHr = +body.querySelector('.hrate').value || null;
     w.duration = +w.duration || 0;
     // 회수를 적은 종목만 저장 (루틴에서 불러왔지만 안 한 종목은 빼기)
-    if (w.type === 'weight' || w.type === 'pt') w.sets = w.sets.filter((s) => s.name.trim() && String(s.reps ?? '').trim());
+    if (w.type === 'weight' || w.type === 'pt') {
+      // 종목별 세트 → 무게가 같은 이어진 세트끼리 한 줄로 (예: 45kg × 15,15)
+      const rows = [];
+      for (const e of w.ex || []) {
+        const name = e.name.trim();
+        if (!name) continue;
+        let cur = null;
+        for (const st of e.sets) {
+          const reps = parseInt(st.reps, 10);
+          if (!(reps > 0)) continue;
+          const kg = st.kg === '' || st.kg == null ? '' : +st.kg;
+          if (cur && cur.kg === kg) cur.list.push(reps);
+          else { cur = { name, kg, list: [reps] }; rows.push(cur); }
+        }
+      }
+      w.sets = rows.map((r) => ({ name: r.name, kg: r.kg, reps: r.list.join(','), sets: r.list.length }));
+    }
+    delete w.ex;
     const ups = w.type === 'weight' || w.type === 'pt' ? levelUps(w.sets) : [];
     const i = db.workouts.findIndex((x) => x.id === w.id);
     if (i >= 0) db.workouts[i] = w; else db.workouts.push(w);
